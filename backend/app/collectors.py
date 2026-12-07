@@ -21,7 +21,7 @@ class SourceError(RuntimeError):
         self.blocked = blocked
 
 def response_error(response):
-    """Keep Retry-After as a minimum delay, never retry blocked access."""
+    """Respect bounded Retry-After delays; require review for longer pauses."""
     from email.utils import parsedate_to_datetime
     from datetime import timezone
     delay = None
@@ -34,7 +34,10 @@ def response_error(response):
         except (ValueError, TypeError, OverflowError):
             pass
     status = response.status_code
-    return SourceError(f'HTTP {status}; 不自动绕过访问控制', retryable=status in (408, 429, 500, 502, 503, 504),
+    # An unbounded header can overflow the job scheduler's datetime arithmetic
+    # or silently suspend source coverage for months. Leave those jobs for review.
+    retryable = status in (408, 429, 500, 502, 503, 504) and (delay is None or delay <= 30 * 86400)
+    return SourceError(f'HTTP {status}; 不自动绕过访问控制', retryable=retryable,
                        retry_after=delay, blocked=status in (401, 403))
 
 def public_addresses(url):

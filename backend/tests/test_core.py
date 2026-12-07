@@ -271,6 +271,18 @@ def test_retry_after_http_date_and_blocked_status():
     assert response_error(httpx.Response(403)).blocked
     assert not response_error(httpx.Response(403)).retryable
 
+def test_excessive_retry_after_requires_review_instead_of_overflowing_scheduler():
+    import httpx
+    from app.collectors import response_error
+    from email.utils import format_datetime
+    from datetime import datetime, timedelta, timezone
+    later = format_datetime(datetime.now(timezone.utc) + timedelta(days=31))
+    for value in ('999999999999999999999999', later):
+        error = response_error(httpx.Response(429, headers={'Retry-After': value}))
+        assert not error.retryable
+        assert error.retry_after > 30 * 86400
+    assert response_error(httpx.Response(429, headers={'Retry-After': str(30 * 86400)})).retryable
+
 def test_backfill_cursor_only_advances_after_complete_page(monkeypatch):
     import app.service as service
     from app.db import Source
