@@ -81,7 +81,8 @@ def fetch(url):
     with stream_public(url) as response:
         if response.status_code != 200:
             raise response_error(response)
-        if 'text/html' not in response.headers.get('content-type', ''):
+        media_type = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+        if media_type != 'text/html':
             raise SourceError('非HTML响应')
         body = bytearray()
         for chunk in response.iter_bytes():

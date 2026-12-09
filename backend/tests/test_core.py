@@ -113,6 +113,31 @@ def test_source_dns_failure_retry_policy(monkeypatch, dns_error, retryable):
         validate_url('https://www.nongjy.cn/web/propertyBid/detail/1')
     assert error.value.retryable is retryable
 
+
+@pytest.mark.parametrize('content_type,accepted', [
+    ('text/html; charset=utf-8', True),
+    ('Text/Html', True),
+    ('text/htmlx', False),
+    ('application/text/html', False),
+    ('application/json; note=text/html', False),
+])
+def test_fetch_requires_html_media_type(monkeypatch, content_type, accepted):
+    from contextlib import contextmanager
+    import httpx
+    import app.collectors as collectors
+
+    @contextmanager
+    def response_for(_url):
+        yield httpx.Response(200, headers={'content-type': content_type}, content=b'<html>ok</html>')
+
+    monkeypatch.setattr(collectors, 'stream_public', response_for)
+    if accepted:
+        assert collectors.fetch('https://www.nongjy.cn/test') == '<html>ok</html>'
+    else:
+        with pytest.raises(SourceError, match='非HTML响应'):
+            collectors.fetch('https://www.nongjy.cn/test')
+
+
 def test_repeat_crawl_and_notification_idempotency():
     with Session() as db:
         u=db.scalar(select(User).where(User.username=='member'))
