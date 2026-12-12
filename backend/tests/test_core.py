@@ -138,6 +138,20 @@ def test_fetch_requires_html_media_type(monkeypatch, content_type, accepted):
             collectors.fetch('https://www.nongjy.cn/test')
 
 
+def test_fetch_decodes_declared_chinese_charset(monkeypatch):
+    from contextlib import contextmanager
+    import httpx
+    import app.collectors as collectors
+
+    @contextmanager
+    def response_for(_url):
+        yield httpx.Response(200, headers={'content-type': 'text/html; charset=gbk'},
+                             content='<html>招租公告</html>'.encode('gbk'))
+
+    monkeypatch.setattr(collectors, 'stream_public', response_for)
+    assert collectors.fetch('https://www.nongjy.cn/test') == '<html>招租公告</html>'
+
+
 def test_repeat_crawl_and_notification_idempotency():
     with Session() as db:
         u=db.scalar(select(User).where(User.username=='member'))

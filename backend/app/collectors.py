@@ -89,7 +89,7 @@ def fetch(url):
             body.extend(chunk)
             if len(body) > 2_000_000:
                 raise SourceError('页面超过2MB限制')
-        return bytes(body).decode('utf-8', errors='replace')
+        return bytes(body).decode(response.encoding or 'utf-8', errors='replace')
 
 def soup_text(html):
     soup = BeautifulSoup(html, 'html.parser')
