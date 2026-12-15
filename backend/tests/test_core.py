@@ -152,6 +152,46 @@ def test_fetch_decodes_declared_chinese_charset(monkeypatch):
     assert collectors.fetch('https://www.nongjy.cn/test') == '<html>招租公告</html>'
 
 
+def test_fetch_rejects_oversized_declared_page_before_reading(monkeypatch):
+    from contextlib import contextmanager
+    import app.collectors as collectors
+
+    class OversizedResponse:
+        status_code = 200
+        headers = {'content-type': 'text/html', 'content-length': '9' * 10000}
+
+        def iter_bytes(self):
+            pytest.fail('Oversized response body must not be read')
+
+    @contextmanager
+    def response_for(_url):
+        yield OversizedResponse()
+
+    monkeypatch.setattr(collectors, 'stream_public', response_for)
+    with pytest.raises(SourceError, match='页面超过2MB限制'):
+        collectors.fetch('https://www.nongjy.cn/test')
+
+
+def test_fetch_bounds_streamed_page_without_declared_length(monkeypatch):
+    from contextlib import contextmanager
+    import app.collectors as collectors
+
+    class StreamedResponse:
+        status_code = 200
+        headers = {'content-type': 'text/html'}
+
+        def iter_bytes(self):
+            yield b'x' * 2_000_001
+
+    @contextmanager
+    def response_for(_url):
+        yield StreamedResponse()
+
+    monkeypatch.setattr(collectors, 'stream_public', response_for)
+    with pytest.raises(SourceError, match='页面超过2MB限制'):
+        collectors.fetch('https://www.nongjy.cn/test')
+
+
 def test_repeat_crawl_and_notification_idempotency():
     with Session() as db:
         u=db.scalar(select(User).where(User.username=='member'))
