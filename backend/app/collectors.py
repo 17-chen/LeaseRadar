@@ -78,23 +78,26 @@ def stream_public(url):
 
 def fetch(url):
     # No redirects: new destinations must be explicitly reviewed.
-    with stream_public(url) as response:
-        if response.status_code != 200:
-            raise response_error(response)
-        media_type = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
-        if media_type != 'text/html':
-            raise SourceError('非HTML响应')
-        declared_size = response.headers.get('content-length', '')
-        if declared_size.isdecimal():
-            digits = declared_size.lstrip('0') or '0'
-            if len(digits) > 7 or int(digits) > 2_000_000:
-                raise SourceError('页面超过2MB限制')
-        body = bytearray()
-        for chunk in response.iter_bytes():
-            if len(body) + len(chunk) > 2_000_000:
-                raise SourceError('页面超过2MB限制')
-            body.extend(chunk)
-        return bytes(body).decode(response.encoding or 'utf-8', errors='replace')
+    try:
+        with stream_public(url) as response:
+            if response.status_code != 200:
+                raise response_error(response)
+            media_type = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+            if media_type != 'text/html':
+                raise SourceError('非HTML响应')
+            declared_size = response.headers.get('content-length', '')
+            if declared_size.isdecimal():
+                digits = declared_size.lstrip('0') or '0'
+                if len(digits) > 7 or int(digits) > 2_000_000:
+                    raise SourceError('页面超过2MB限制')
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                if len(body) + len(chunk) > 2_000_000:
+                    raise SourceError('页面超过2MB限制')
+                body.extend(chunk)
+            return bytes(body).decode(response.encoding or 'utf-8', errors='replace')
+    except httpx.TransportError as exc:
+        raise SourceError('来源连接失败，请稍后重试', retryable=True) from exc
 
 def soup_text(html):
     soup = BeautifulSoup(html, 'html.parser')

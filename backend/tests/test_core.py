@@ -192,6 +192,33 @@ def test_fetch_bounds_streamed_page_without_declared_length(monkeypatch):
         collectors.fetch('https://www.nongjy.cn/test')
 
 
+@pytest.mark.parametrize('during_stream', [False, True])
+def test_fetch_transport_failure_is_retryable_and_redacted(monkeypatch, during_stream):
+    from contextlib import contextmanager
+    import httpx
+    import app.collectors as collectors
+
+    class InterruptedResponse:
+        status_code = 200
+        headers = {'content-type': 'text/html'}
+
+        def iter_bytes(self):
+            raise httpx.ReadTimeout('synthetic-private-url-token')
+
+    @contextmanager
+    def response_for(_url):
+        if not during_stream:
+            raise httpx.ConnectError('synthetic-private-url-token')
+        yield InterruptedResponse()
+
+    monkeypatch.setattr(collectors, 'stream_public', response_for)
+    with pytest.raises(SourceError) as error:
+        collectors.fetch('https://www.nongjy.cn/test')
+    assert error.value.retryable is True
+    assert str(error.value) == '来源连接失败，请稍后重试'
+    assert 'synthetic-private-url-token' not in str(error.value)
+
+
 def test_repeat_crawl_and_notification_idempotency():
     with Session() as db:
         u=db.scalar(select(User).where(User.username=='member'))
