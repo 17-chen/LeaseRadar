@@ -219,6 +219,30 @@ def test_fetch_transport_failure_is_retryable_and_redacted(monkeypatch, during_s
     assert 'synthetic-private-url-token' not in str(error.value)
 
 
+def test_crawl_does_not_store_transport_error_details(monkeypatch):
+    from contextlib import contextmanager
+    import httpx
+    import app.collectors as collectors
+    from app.db import Source, CrawlRun
+    from app.service import crawl
+
+    @contextmanager
+    def failed_connection(_url):
+        raise httpx.ConnectError('synthetic-private-url-token')
+        yield
+
+    monkeypatch.setattr(collectors, 'stream_public', failed_connection)
+    with pytest.raises(SourceError, match='来源连接失败，请稍后重试'):
+        crawl('nongjy', delay=0)
+
+    with Session() as db:
+        source = db.get(Source, 'nongjy')
+        run = db.scalar(select(CrawlRun))
+        assert source.status == 'degraded'
+        assert source.error == run.error == '来源连接失败，请稍后重试'
+        assert run.state == 'failed'
+
+
 def test_repeat_crawl_and_notification_idempotency():
     with Session() as db:
         u=db.scalar(select(User).where(User.username=='member'))
